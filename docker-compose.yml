@@ -4,6 +4,9 @@
 services:
   backend:
     image: vivianacubas/solicitante-crud:1.0
+    build:
+      context: .
+      dockerfile: dockerfile-viviana/Dockerfile
     container_name: solicitante-crud
     ports:
       - "8085:8085"

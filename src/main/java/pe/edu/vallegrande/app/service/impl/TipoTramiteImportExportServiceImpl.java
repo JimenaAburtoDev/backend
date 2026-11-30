@@ -97,7 +97,6 @@ public class TipoTramiteImportExportServiceImpl {
     // ================================================================
     // IMPORT — EXCEL (.xlsx)
     // ================================================================
-    @Transactional
     public ImportResult importFromExcel(MultipartFile file) throws IOException {
         log.info("Starting Excel import for TipoTramite — file: {}", file.getOriginalFilename());
 
@@ -149,7 +148,6 @@ public class TipoTramiteImportExportServiceImpl {
     // ================================================================
     // IMPORT — CSV (.csv)
     // ================================================================
-    @Transactional
     public ImportResult importFromCsv(MultipartFile file) throws IOException {
         log.info("Starting CSV import for TipoTramite — file: {}", file.getOriginalFilename());
 

@@ -5,6 +5,9 @@ version: '3'
 services:
   backend:
     image: jimenaaburto/springboot-sqlserver:3.0   # replace with your Docker Hub username
+    build:
+      context: ..
+      dockerfile: dockerfile-jimena/Dockerfile
     container_name: springboot-sqlserver            # Spring Boot container name
     ports:
       - "8085:8085"

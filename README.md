@@ -26,6 +26,8 @@ Linux/macOS:
 
 The project requires Java 25. The application listens on port `8085`. The original SQL Server configuration is stored in `src/main/resources/application.yml` and in the original Docker files; it can also be configured via `DATABASE_URL`, `DATABASE_USERNAME`, and `DATABASE_PASSWORD`. Do not publish credentials in documentation or repositories.
 
+The backend Compose files build the image from this workspace. After changing backend code, recreate the container with `docker compose -f docker-compose-viviana/docker-compose-be.yml up -d --build --force-recreate backend` (or use the matching Compose file for your environment). This ensures Swagger and the running API use the current source instead of an older registry image.
+
 When running the backend directly from Windows, the default configuration uses
 `localhost:1433`, which corresponds to `docker-compose-jimena/docker-compose-db.yml`.
 If you use the Viviana configuration, set the following before starting:

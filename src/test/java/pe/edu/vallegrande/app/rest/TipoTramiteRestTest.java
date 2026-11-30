@@ -47,4 +47,20 @@ class TipoTramiteRestTest {
         verify(importer).importFromCsv(file);
         verify(importer, never()).importFromExcel(any());
     }
+
+    @Test
+    void excelRouteUsesCsvImporterWhenCsvFileIsUploaded() throws Exception {
+        TipoTramiteService service = mock(TipoTramiteService.class);
+        TipoTramiteImportExportServiceImpl importer = mock(TipoTramiteImportExportServiceImpl.class);
+        TipoTramiteRest controller = new TipoTramiteRest(service, importer);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "plantilla-tipos-tramite.csv", "text/csv", new byte[] {'c', 'o', 'd', 'i', 'g', 'o'});
+        ImportResult expected = new ImportResult(1, 1, 0, List.of());
+        when(importer.importFromCsv(file)).thenReturn(expected);
+
+        assertSame(expected, controller.importFromExcel(file).getBody());
+
+        verify(importer).importFromCsv(file);
+        verify(importer, never()).importFromExcel(any());
+    }
 }

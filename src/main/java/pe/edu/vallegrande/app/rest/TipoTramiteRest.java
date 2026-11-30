@@ -160,22 +160,24 @@ public class TipoTramiteRest {
     }
 
     // =========================================================================
-    // IMPORTACIÓN MASIVA — EXCEL
+    // IMPORTACIÓN MASIVA — EXCEL O CSV
     // POST /v1/api/procedure-type/import/excel
     // =========================================================================
     @PostMapping(value = "/import/excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(
-        summary = "Import procedure types from Excel (.xlsx)",
+        summary = "Import procedure types from Excel or CSV",
         description = """
-            Loads procedure types in bulk from an Excel file (.xlsx).
+            Loads procedure types in bulk from an Excel workbook (.xlsx) or CSV file (.csv).
+            The file type is detected from its filename or content type.
 
             **Expected column order:**
             codigo | nombre | categoria | descripcion | requisitos
             | plazoEstimadoDias | requiereDocumentos | vigentDesde
 
-            The header row is detected automatically, including in the formatted
-            template where it appears below the title. The template's instructions
-            row is skipped during import.
+            For Excel, the header row is detected automatically, including in the
+            formatted template where it appears below the title. The template's
+            instructions row is skipped during import. CSV headers should be on the
+            first row; comma and semicolon delimiters are supported.
 
             **Rules:**
             - **nombre** is required (max 100 characters, must be unique).
@@ -195,9 +197,9 @@ public class TipoTramiteRest {
         }
     )
     public ResponseEntity<ImportResult> importFromExcel(
-            @Parameter(description = "Excel file (.xlsx) with procedure type data.")
+            @Parameter(description = "Excel (.xlsx) or CSV (.csv) file with procedure type data.")
             @RequestParam("file") MultipartFile file) {
-        return importFile(file, true);
+        return importFile(file, isExcelFile(file));
     }
 
     // =========================================================================
