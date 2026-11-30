@@ -6,7 +6,8 @@
   Script      : Todo-proyecto-db.sql
   Description : Complete idempotent script.
                 Creates the database, all tables, indexes, catalog data,
-                10 demo applicants and 10 demo FUT management records.
+                35 rows in each table that receives demo seed data.
+                Demo lifecycle dates remain NULL when not applicable.
                 Does not drop tables or existing records.
                 Run in SQL Server Management Studio or Azure Data Studio.
 ===============================================================================
@@ -29,6 +30,15 @@ GO
 
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
+GO
+
+IF OBJECT_ID('tempdb..#DemoNumbers') IS NOT NULL DROP TABLE #DemoNumbers;
+CREATE TABLE #DemoNumbers (n INT NOT NULL PRIMARY KEY);
+INSERT INTO #DemoNumbers (n) VALUES
+(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),
+(11),(12),(13),(14),(15),(16),(17),(18),(19),(20),
+(21),(22),(23),(24),(25),(26),(27),(28),(29),(30),
+(31),(32),(33),(34),(35);
 GO
 
 /*=============================================================================
@@ -56,6 +66,20 @@ IF NOT EXISTS (SELECT 1 FROM dbo.tipo_documento WHERE codigo = 'DNI')
 IF NOT EXISTS (SELECT 1 FROM dbo.tipo_documento WHERE codigo = 'CNE')
     INSERT INTO dbo.tipo_documento (codigo, nombre, estado)
     VALUES ('CNE', N'Carné de Extranjería', 1);
+
+INSERT INTO dbo.tipo_documento (codigo, nombre, estado)
+SELECT
+    CONCAT('DEMO-', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    CONCAT(N'Tipo de documento DEMO ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    1
+FROM #DemoNumbers n
+WHERE n.n <= 33
+  AND NOT EXISTS
+  (
+      SELECT 1
+      FROM dbo.tipo_documento t
+      WHERE t.codigo = CONCAT('DEMO-', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2))
+  );
 GO
 
 /*=============================================================================
@@ -98,6 +122,22 @@ WHERE NOT EXISTS
       AND u.provincia    = N'Cañete'
       AND u.distrito     = v.distrito
 );
+
+INSERT INTO dbo.ubigeo (codigo, departamento, provincia, distrito, estado)
+SELECT
+    CONCAT('9000', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    N'DEPARTAMENTO DEMO',
+    CONCAT(N'PROVINCIA DEMO ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    CONCAT(N'DISTRITO DEMO ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    1
+FROM #DemoNumbers n
+WHERE n.n <= 25
+  AND NOT EXISTS
+  (
+      SELECT 1
+      FROM dbo.ubigeo u
+      WHERE u.codigo = CONCAT('9000', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2))
+  );
 GO
 
 /*=============================================================================
@@ -128,6 +168,20 @@ IF NOT EXISTS (SELECT 1 FROM dbo.area WHERE nombre = N'SECRETARÍA')
 IF NOT EXISTS (SELECT 1 FROM dbo.area WHERE nombre = N'ADMINISTRACIÓN')
     INSERT INTO dbo.area (nombre, descripcion, estado)
     VALUES (N'ADMINISTRACIÓN', N'Administration department', 1);
+
+INSERT INTO dbo.area (nombre, descripcion, estado)
+SELECT
+    CONCAT(N'ÁREA DEMO ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    CONCAT(N'Área de demostración ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    1
+FROM #DemoNumbers n
+WHERE n.n <= 32
+  AND NOT EXISTS
+  (
+      SELECT 1
+      FROM dbo.area a
+      WHERE a.nombre = CONCAT(N'ÁREA DEMO ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2))
+  );
 GO
 
 /*=============================================================================
@@ -182,8 +236,40 @@ INSERT INTO @Tipos VALUES
 ('TR-010','RECLAMOS O ABSOLUCIÓN DE CONSULTAS ADMINISTRATIVAS', N'COMPLAINTS','Administrative complaint or inquiry', 10, 1),
 ('TR-011','OTROS',                           N'OTHER',         'Other administrative procedures',               10, 0);
 
-INSERT INTO dbo.tipo_tramite (codigo, nombre, categoria, descripcion, plazo_estimado_dias, requiere_documentos, estado)
-SELECT t.codigo, t.nombre, t.categoria, t.descripcion, t.dias, t.docs, 1
+INSERT INTO @Tipos (codigo, nombre, categoria, descripcion, dias, docs)
+SELECT
+    CONCAT('DM-', RIGHT(CONCAT('000', CONVERT(VARCHAR(3), n.n)), 3)),
+    CONCAT('PROCEDIMIENTO DEMO ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    N'DEMO',
+    CONCAT('Demo procedure description ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    3 + (n.n % 8),
+    CASE WHEN n.n % 2 = 0 THEN 1 ELSE 0 END
+FROM #DemoNumbers n
+WHERE n.n <= 24;
+
+UPDATE existing
+SET existing.codigo = t.codigo,
+    existing.categoria = t.categoria,
+    existing.descripcion = t.descripcion,
+    existing.requisitos = CONCAT('Requisitos de demostración para ', t.nombre, '.'),
+    existing.plazo_estimado_dias = t.dias,
+    existing.requiere_documentos = t.docs,
+    existing.vigente_desde = CONVERT(DATE, SYSDATETIME()),
+    existing.estado = 1,
+    existing.fecha_registro = COALESCE(existing.fecha_registro, SYSDATETIME()),
+    existing.fecha_actualizacion = SYSDATETIME(),
+    existing.fecha_eliminacion = NULL,
+    existing.fecha_restauracion = NULL
+FROM dbo.tipo_tramite existing
+INNER JOIN @Tipos t ON t.nombre = existing.nombre;
+
+INSERT INTO dbo.tipo_tramite
+    (codigo, nombre, categoria, descripcion, requisitos, plazo_estimado_dias,
+     requiere_documentos, vigente_desde, estado, fecha_registro, fecha_actualizacion)
+SELECT
+    t.codigo, t.nombre, t.categoria, t.descripcion,
+    CONCAT('Requisitos de demostración para ', t.nombre, '.'),
+    t.dias, t.docs, CONVERT(DATE, SYSDATETIME()), 1, SYSDATETIME(), SYSDATETIME()
 FROM @Tipos t
 WHERE NOT EXISTS (SELECT 1 FROM dbo.tipo_tramite x WHERE x.nombre = t.nombre);
 GO
@@ -235,7 +321,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_solicitante_numero_doc
     CREATE INDEX IX_solicitante_numero_documento ON dbo.solicitante (numero_documento);
 GO
 
-/* ---- 10 demo applicants ---- */
+/* ---- 35 demo applicants ---- */
 
 DECLARE @Sol TABLE
 (
@@ -246,20 +332,47 @@ DECLARE @Sol TABLE
     distrito         NVARCHAR(100),
     direccion        VARCHAR(250),
     telefono         VARCHAR(20),
-    correo           VARCHAR(150)
+    correo           VARCHAR(150),
+    departamento     NVARCHAR(100),
+    provincia        NVARCHAR(100)
 );
 
 INSERT INTO @Sol VALUES
-('70123456', 'Lucía Fernanda',  'Sánchez', 'Pérez',    N'Asia',                'Calle Las Flores 89',      '914567823', 'lucia@example.com'),
-('71234567', 'Ana Lucía',       'Torres',  'Mendoza',  N'Nuevo Imperial',      'Av. Principal 250',        '956789123', 'ana@example.com'),
-('72345678', 'Daniela Sofía',   'Rojas',   'Vargas',   N'Cerro Azul',          'Jr. Lima 320',             '934567812', 'daniela@example.com'),
-('73456789', 'Carlos Alberto',  'García',  'López',    N'Mala',                'Jr. Comercio 120',         '912345678', 'carlos@example.com'),
-('74561238', 'José Miguel',     'Flores',  'Castillo', N'Quilmaná',            'Calle Los Pinos 45',       '945678123', 'jose@example.com'),
-('75678912', 'Pedro Antonio',   'Morales', 'Díaz',     N'San Luis',            'Av. Costanera 150',        '923456781', 'pedro@example.com'),
-('76543456', 'Viviana',         'Cubas',   'Rufasto',  N'San Vicente de Cañete','Jr. Los Álamos 123',      '925554572', 'viviana@example.com'),
-('77891234', 'Jorge Luis',      'Vásquez', 'Huamán',   N'Lunahuaná',           'Jr. Grau 210',             '978123456', 'jorge@example.com'),
-('78912345', 'Rosa Elena',      'Castro',  'Reyes',    N'Pacarán',             'Calle Los Olivos 75',      '965432187', 'rosa@example.com'),
-('70812345', 'Mariana',         'Quispe',  'Ramírez',  N'Imperial',            'Av. Mariscal Benavides 456','987654321','mariana@example.com');
+('70123456', 'Lucía Fernanda',  'Sánchez', 'Pérez',    N'Asia',                'Calle Las Flores 89',       '914567823', 'lucia@example.com',   N'Lima', N'Cañete'),
+('71234567', 'Ana Lucía',       'Torres',  'Mendoza',  N'Nuevo Imperial',      'Av. Principal 250',         '956789123', 'ana@example.com',     N'Lima', N'Cañete'),
+('72345678', 'Daniela Sofía',   'Rojas',   'Vargas',   N'Cerro Azul',          'Jr. Lima 320',              '934567812', 'daniela@example.com', N'Lima', N'Cañete'),
+('73456789', 'Carlos Alberto',  'García',  'López',    N'Mala',                'Jr. Comercio 120',          '912345678', 'carlos@example.com',  N'Lima', N'Cañete'),
+('74561238', 'José Miguel',     'Flores',  'Castillo', N'Quilmaná',            'Calle Los Pinos 45',        '945678123', 'jose@example.com',    N'Lima', N'Cañete'),
+('75678912', 'Pedro Antonio',   'Morales', 'Díaz',     N'San Luis',            'Av. Costanera 150',         '923456781', 'pedro@example.com',   N'Lima', N'Cañete'),
+('76543456', 'Viviana',         'Cubas',   'Rufasto',  N'San Vicente de Cañete','Jr. Los Álamos 123',       '925554572', 'viviana@example.com', N'Lima', N'Cañete'),
+('77891234', 'Jorge Luis',      'Vásquez', 'Huamán',   N'Lunahuaná',           'Jr. Grau 210',              '978123456', 'jorge@example.com',   N'Lima', N'Cañete'),
+('78912345', 'Rosa Elena',      'Castro',  'Reyes',    N'Pacarán',             'Calle Los Olivos 75',       '965432187', 'rosa@example.com',    N'Lima', N'Cañete'),
+('70812345', 'Mariana',         'Quispe',  'Ramírez',  N'Imperial',            'Av. Mariscal Benavides 456','987654321', 'mariana@example.com', N'Lima', N'Cañete'),
+('80000001', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 01', 'DIRECCION DEMO 01', '900000001', 'demo01@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 01'),
+('80000002', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 02', 'DIRECCION DEMO 02', '900000002', 'demo02@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 02'),
+('80000003', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 03', 'DIRECCION DEMO 03', '900000003', 'demo03@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 03'),
+('80000004', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 04', 'DIRECCION DEMO 04', '900000004', 'demo04@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 04'),
+('80000005', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 05', 'DIRECCION DEMO 05', '900000005', 'demo05@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 05'),
+('80000006', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 06', 'DIRECCION DEMO 06', '900000006', 'demo06@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 06'),
+('80000007', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 07', 'DIRECCION DEMO 07', '900000007', 'demo07@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 07'),
+('80000008', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 08', 'DIRECCION DEMO 08', '900000008', 'demo08@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 08'),
+('80000009', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 09', 'DIRECCION DEMO 09', '900000009', 'demo09@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 09'),
+('80000010', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 10', 'DIRECCION DEMO 10', '900000010', 'demo10@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 10'),
+('80000011', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 11', 'DIRECCION DEMO 11', '900000011', 'demo11@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 11'),
+('80000012', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 12', 'DIRECCION DEMO 12', '900000012', 'demo12@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 12'),
+('80000013', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 13', 'DIRECCION DEMO 13', '900000013', 'demo13@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 13'),
+('80000014', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 14', 'DIRECCION DEMO 14', '900000014', 'demo14@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 14'),
+('80000015', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 15', 'DIRECCION DEMO 15', '900000015', 'demo15@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 15'),
+('80000016', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 16', 'DIRECCION DEMO 16', '900000016', 'demo16@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 16'),
+('80000017', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 17', 'DIRECCION DEMO 17', '900000017', 'demo17@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 17'),
+('80000018', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 18', 'DIRECCION DEMO 18', '900000018', 'demo18@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 18'),
+('80000019', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 19', 'DIRECCION DEMO 19', '900000019', 'demo19@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 19'),
+('80000020', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 20', 'DIRECCION DEMO 20', '900000020', 'demo20@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 20'),
+('80000021', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 21', 'DIRECCION DEMO 21', '900000021', 'demo21@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 21'),
+('80000022', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 22', 'DIRECCION DEMO 22', '900000022', 'demo22@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 22'),
+('80000023', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 23', 'DIRECCION DEMO 23', '900000023', 'demo23@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 23'),
+('80000024', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 24', 'DIRECCION DEMO 24', '900000024', 'demo24@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 24'),
+('80000025', 'Usuario Demo', 'Apellido', 'Prueba', N'DISTRITO DEMO 25', 'DIRECCION DEMO 25', '900000025', 'demo25@example.invalid', N'DEPARTAMENTO DEMO', N'PROVINCIA DEMO 25');
 
 DECLARE @IdDNI INT = (SELECT TOP 1 id_tipo_documento FROM dbo.tipo_documento WHERE codigo = 'DNI');
 
@@ -274,35 +387,42 @@ BEGIN TRY
         s.nombres           = v.nombres,
         s.apellido_paterno  = v.ap_paterno,
         s.apellido_materno  = v.ap_materno,
-        s.departamento      = N'Lima',
-        s.provincia         = N'Cañete',
+        s.departamento      = v.departamento,
+        s.provincia         = v.provincia,
         s.distrito          = v.distrito,
         s.direccion         = v.direccion,
         s.telefono          = v.telefono,
         s.correo            = v.correo,
-        s.estado            = 'A'
+        s.estado            = 'A',
+        s.fecha_actualizacion = SYSDATETIME(),
+        s.fecha_eliminacion = NULL,
+        s.fecha_restauracion = NULL
     FROM dbo.solicitante s
     INNER JOIN @Sol v ON v.numero_documento = s.numero_documento
     INNER JOIN dbo.ubigeo u
-        ON u.departamento = N'Lima' AND u.provincia = N'Cañete' AND u.distrito = v.distrito;
+        ON u.departamento = v.departamento
+       AND u.provincia = v.provincia
+       AND u.distrito = v.distrito;
 
     /* Insert new applicants */
     INSERT INTO dbo.solicitante
         (id_tipo_documento, id_ubigeo, departamento, provincia, distrito,
          numero_documento, nombres, apellido_paterno, apellido_materno,
-         telefono, correo, direccion, estado, fecha_registro)
+         telefono, correo, direccion, estado, fecha_registro, fecha_actualizacion)
     SELECT
-        @IdDNI, u.id_ubigeo, N'Lima', N'Cañete', v.distrito,
+        @IdDNI, u.id_ubigeo, v.departamento, v.provincia, v.distrito,
         v.numero_documento, v.nombres, v.ap_paterno, v.ap_materno,
-        v.telefono, v.correo, v.direccion, 'A', SYSDATETIME()
+        v.telefono, v.correo, v.direccion, 'A', SYSDATETIME(), SYSDATETIME()
     FROM @Sol v
     INNER JOIN dbo.ubigeo u
-        ON u.departamento = N'Lima' AND u.provincia = N'Cañete' AND u.distrito = v.distrito
+        ON u.departamento = v.departamento
+       AND u.provincia = v.provincia
+       AND u.distrito = v.distrito
     WHERE NOT EXISTS
         (SELECT 1 FROM dbo.solicitante s WHERE s.numero_documento = v.numero_documento);
 
     COMMIT TRANSACTION;
-    PRINT '10 applicants verified and registered.';
+    PRINT '35 applicants verified and registered.';
 END TRY
 BEGIN CATCH
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
@@ -364,11 +484,145 @@ GO
 IF COL_LENGTH('dbo.tramite_fut','id_tipo_tramite')    IS NULL ALTER TABLE dbo.tramite_fut ADD id_tipo_tramite INT NULL;
 IF COL_LENGTH('dbo.tramite_fut','tipo_documento')     IS NULL ALTER TABLE dbo.tramite_fut ADD tipo_documento VARCHAR(10) NOT NULL CONSTRAINT DF_tramite_fut_tipo_doc_mig DEFAULT ('DNI');
 IF COL_LENGTH('dbo.tramite_fut','fecha_actualizacion') IS NULL ALTER TABLE dbo.tramite_fut ADD fecha_actualizacion DATETIME2 NULL;
+IF COL_LENGTH('dbo.tramite_fut','fecha_eliminacion')   IS NULL ALTER TABLE dbo.tramite_fut ADD fecha_eliminacion   DATETIME2 NULL;
 IF COL_LENGTH('dbo.tramite_fut','fecha_restauracion')  IS NULL ALTER TABLE dbo.tramite_fut ADD fecha_restauracion  DATETIME2 NULL;
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_tramite_fut_idempotency_key' AND object_id = OBJECT_ID('dbo.tramite_fut'))
     CREATE UNIQUE INDEX UX_tramite_fut_idempotency_key ON dbo.tramite_fut (idempotency_key) WHERE idempotency_key IS NOT NULL;
+GO
+
+/* ---- 35 demo FUT requests (safe to re-run) ---- */
+
+DECLARE @DemoRequests TABLE
+(
+    codigo_seguimiento VARCHAR(60) PRIMARY KEY,
+    codigo_tramite     VARCHAR(20),
+    dni                VARCHAR(20),
+    dias_atras         INT,
+    estado             VARCHAR(30),
+    observacion        NVARCHAR(2000)
+);
+
+INSERT INTO @DemoRequests
+SELECT
+    CONCAT('FUT-2026-DEMO', RIGHT(CONCAT('0000', CONVERT(VARCHAR(4), n.n)), 4)),
+    CASE
+        WHEN n.n <= 11
+            THEN CONCAT('TR-', RIGHT(CONCAT('000', CONVERT(VARCHAR(3), n.n)), 3))
+        ELSE CONCAT('DM-', RIGHT(CONCAT('000', CONVERT(VARCHAR(3), n.n - 11)), 3))
+    END,
+    CASE n.n
+        WHEN 1 THEN '70123456'
+        WHEN 2 THEN '71234567'
+        WHEN 3 THEN '72345678'
+        WHEN 4 THEN '73456789'
+        WHEN 5 THEN '74561238'
+        WHEN 6 THEN '75678912'
+        WHEN 7 THEN '76543456'
+        WHEN 8 THEN '77891234'
+        WHEN 9 THEN '78912345'
+        WHEN 10 THEN '70812345'
+        ELSE CONVERT(VARCHAR(8), 80000000 + (n.n - 10))
+    END,
+    n.n,
+    CASE (n.n - 1) % 5
+        WHEN 0 THEN 'RECIBIDO'
+        WHEN 1 THEN 'EN_REVISION'
+        WHEN 2 THEN 'OBSERVADO'
+        WHEN 3 THEN 'ATENDIDO'
+        ELSE 'RECHAZADO'
+    END,
+    CONCAT(N'Registro de demostración ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2), N'.')
+FROM #DemoNumbers n;
+
+UPDATE existing
+SET
+    existing.id_solicitante      = s.id_solicitante,
+    existing.id_tipo_tramite     = t.id_tipo_tramite,
+    existing.solicito             = t.nombre,
+    existing.nombre_completo      = CONCAT(s.nombres, ' ', s.apellido_paterno, ' ', s.apellido_materno),
+    existing.dni                  = d.dni,
+    existing.tipo_documento       = td.codigo,
+    existing.tipo_solicitante     = N'DEMO',
+    existing.departamento         = s.departamento,
+    existing.numero_depto         = N'S/N',
+    existing.telefono_fijo        = '0000000',
+    existing.folios               = d.dias_atras,
+    existing.archivo_nombre       = CONCAT('adjunto-demo-', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), d.dias_atras)), 2), '.pdf'),
+    existing.archivo_tipo         = 'application/pdf',
+    existing.archivo_tamano       = 1024 + d.dias_atras,
+    existing.idempotency_key      = CONCAT('seed-fut-2026-', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), d.dias_atras)), 2)),
+    existing.correo               = s.correo,
+    existing.celular              = s.telefono,
+    existing.domicilio             = s.direccion,
+    existing.distrito              = s.distrito,
+    existing.provincia             = s.provincia,
+    existing.fundamento            = CONCAT(N'Solicitud de demostración ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), d.dias_atras)), 2), N'.'),
+    existing.documentos_adjuntos   = CONCAT(N'DOCUMENTO DEMO ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), d.dias_atras)), 2), N'.'),
+    existing.fecha_declarada       = CONVERT(DATE, DATEADD(DAY, -d.dias_atras, SYSDATETIME())),
+    existing.nota_firma            = N'FIRMA DE DEMOSTRACIÓN',
+    existing.estado                = d.estado,
+    existing.observacion           = d.observacion,
+    existing.fecha_registro        = COALESCE(existing.fecha_registro, DATEADD(DAY, -d.dias_atras, SYSDATETIME())),
+    existing.fecha_actualizacion   = SYSDATETIME(),
+    existing.fecha_eliminacion     = NULL,
+    existing.fecha_restauracion    = NULL
+FROM dbo.tramite_fut existing
+INNER JOIN @DemoRequests d ON d.codigo_seguimiento = existing.codigo_seguimiento
+INNER JOIN dbo.solicitante s ON s.numero_documento = d.dni
+INNER JOIN dbo.tipo_documento td ON td.id_tipo_documento = s.id_tipo_documento
+INNER JOIN dbo.tipo_tramite t ON t.codigo = d.codigo_tramite;
+
+INSERT INTO dbo.tramite_fut
+(
+    id_solicitante, id_tipo_tramite, codigo_seguimiento, solicito,
+    nombre_completo, dni, tipo_documento, tipo_solicitante, departamento,
+    numero_depto, telefono_fijo, folios, archivo_nombre, archivo_tipo,
+    archivo_tamano, idempotency_key, correo, celular, domicilio, distrito,
+    provincia, fundamento, documentos_adjuntos, fecha_declarada, nota_firma,
+    estado, observacion, fecha_registro, fecha_actualizacion
+)
+SELECT
+    s.id_solicitante,
+    t.id_tipo_tramite,
+    d.codigo_seguimiento,
+    t.nombre,
+    CONCAT(s.nombres, ' ', s.apellido_paterno, ' ', s.apellido_materno),
+    d.dni,
+    td.codigo,
+    N'DEMO',
+    s.departamento,
+    N'S/N',
+    '0000000',
+    d.dias_atras,
+    CONCAT('adjunto-demo-', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), d.dias_atras)), 2), '.pdf'),
+    'application/pdf',
+    1024 + d.dias_atras,
+    CONCAT('seed-fut-2026-', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), d.dias_atras)), 2)),
+    s.correo,
+    s.telefono,
+    s.direccion,
+    s.distrito,
+    s.provincia,
+    CONCAT(N'Solicitud de demostración ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), d.dias_atras)), 2), N'.'),
+    CONCAT(N'DOCUMENTO DEMO ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), d.dias_atras)), 2), N'.'),
+    CONVERT(DATE, DATEADD(DAY, -d.dias_atras, SYSDATETIME())),
+    N'FIRMA DE DEMOSTRACIÓN',
+    d.estado,
+    d.observacion,
+    DATEADD(DAY, -d.dias_atras, SYSDATETIME()),
+    DATEADD(DAY, -d.dias_atras, SYSDATETIME())
+FROM @DemoRequests d
+INNER JOIN dbo.solicitante s ON s.numero_documento = d.dni
+INNER JOIN dbo.tipo_documento td ON td.id_tipo_documento = s.id_tipo_documento
+INNER JOIN dbo.tipo_tramite t ON t.codigo = d.codigo_tramite
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM dbo.tramite_fut existing
+    WHERE existing.codigo_seguimiento = d.codigo_seguimiento
+);
 GO
 
 /*=============================================================================
@@ -401,6 +655,28 @@ IF COL_LENGTH('dbo.seguimiento_tramite','estado')             IS NULL ALTER TABL
 IF COL_LENGTH('dbo.seguimiento_tramite','fecha_actualizacion') IS NULL ALTER TABLE dbo.seguimiento_tramite ADD fecha_actualizacion DATETIME2 NULL;
 IF COL_LENGTH('dbo.seguimiento_tramite','fecha_eliminacion')   IS NULL ALTER TABLE dbo.seguimiento_tramite ADD fecha_eliminacion   DATETIME2 NULL;
 IF COL_LENGTH('dbo.seguimiento_tramite','fecha_restauracion')  IS NULL ALTER TABLE dbo.seguimiento_tramite ADD fecha_restauracion  DATETIME2 NULL;
+GO
+
+INSERT INTO dbo.seguimiento_tramite
+    (id_solicitud, estado_anterior, estado_nuevo, observacion, fecha_cambio, estado, fecha_actualizacion)
+SELECT
+    s.id_solicitud,
+    'RECIBIDO',
+    s.estado,
+    s.observacion,
+    s.fecha_registro,
+    'A',
+    s.fecha_registro
+FROM dbo.tramite_fut s
+WHERE s.codigo_seguimiento LIKE 'FUT-2026-DEMO%'
+  AND NOT EXISTS
+  (
+      SELECT 1
+      FROM dbo.seguimiento_tramite history
+      WHERE history.id_solicitud = s.id_solicitud
+        AND history.estado_nuevo = s.estado
+        AND history.fecha_cambio = s.fecha_registro
+  );
 GO
 
 /*=============================================================================
@@ -529,43 +805,78 @@ GO
 -- admin.demo      → AdminDemo2026!
 
 IF NOT EXISTS (SELECT 1 FROM dbo.usuario WHERE nombre_usuario = 'directora.demo')
-    INSERT INTO dbo.usuario (id_rol, id_area, id_ubigeo, nombre_usuario, nombres, apellido_paterno, apellido_materno, correo, password_hash)
+    INSERT INTO dbo.usuario
+        (id_rol, id_area, id_ubigeo, nombre_usuario, nombres, apellido_paterno,
+         apellido_materno, correo, password_hash, fecha_registro, estado, fecha_creacion, fecha_actualizacion)
     VALUES (1,
         (SELECT TOP 1 id_area FROM dbo.area WHERE nombre = N'DIRECCIÓN'),
         (SELECT TOP 1 id_ubigeo FROM dbo.ubigeo ORDER BY id_ubigeo),
         'directora.demo', N'Directora Demo', N'Demo', N'Apellido',
         'directora.demo@ie20191.edu.pe',
-        '$2a$10$CMAcfF39TLpMWC08Ma9K/O50MQ5i3KRmat6oI/CA5Cb0YAIOrjCBS');
+        '$2a$10$CMAcfF39TLpMWC08Ma9K/O50MQ5i3KRmat6oI/CA5Cb0YAIOrjCBS',
+        SYSDATETIME(), 1, SYSDATETIME(), SYSDATETIME());
 
 IF NOT EXISTS (SELECT 1 FROM dbo.usuario WHERE nombre_usuario = 'secretaria.demo')
-    INSERT INTO dbo.usuario (id_rol, id_area, id_ubigeo, nombre_usuario, nombres, apellido_paterno, apellido_materno, correo, password_hash)
+    INSERT INTO dbo.usuario
+        (id_rol, id_area, id_ubigeo, nombre_usuario, nombres, apellido_paterno,
+         apellido_materno, correo, password_hash, fecha_registro, estado, fecha_creacion, fecha_actualizacion)
     VALUES (2,
         (SELECT TOP 1 id_area FROM dbo.area WHERE nombre = N'SECRETARÍA'),
         (SELECT TOP 1 id_ubigeo FROM dbo.ubigeo ORDER BY id_ubigeo),
         'secretaria.demo', N'Secretaria Demo', N'Demo', N'Apellido',
         'secretaria.demo@ie20191.edu.pe',
-        '$2a$10$ylzLIwi.KRuRqAUhcjGuAeAk6Wr5PKkSYkd3XqbK45rT5e2Q/RH8q');
+        '$2a$10$ylzLIwi.KRuRqAUhcjGuAeAk6Wr5PKkSYkd3XqbK45rT5e2Q/RH8q',
+        SYSDATETIME(), 1, SYSDATETIME(), SYSDATETIME());
 
 IF NOT EXISTS (SELECT 1 FROM dbo.usuario WHERE nombre_usuario = 'admin.demo')
-    INSERT INTO dbo.usuario (id_rol, id_area, id_ubigeo, nombre_usuario, nombres, apellido_paterno, apellido_materno, correo, password_hash)
+    INSERT INTO dbo.usuario
+        (id_rol, id_area, id_ubigeo, nombre_usuario, nombres, apellido_paterno,
+         apellido_materno, correo, password_hash, fecha_registro, estado, fecha_creacion, fecha_actualizacion)
     VALUES (3,
         (SELECT TOP 1 id_area FROM dbo.area WHERE nombre = N'ADMINISTRACIÓN'),
         (SELECT TOP 1 id_ubigeo FROM dbo.ubigeo ORDER BY id_ubigeo),
         'admin.demo', N'Administrador Demo', N'Demo', N'Apellido',
         'admin.demo@ie20191.edu.pe',
-        '$2a$10$CMAcfF39TLpMWC08Ma9K/O50MQ5i3KRmat6oI/CA5Cb0YAIOrjCBS');
+        '$2a$10$CMAcfF39TLpMWC08Ma9K/O50MQ5i3KRmat6oI/CA5Cb0YAIOrjCBS',
+        SYSDATETIME(), 1, SYSDATETIME(), SYSDATETIME());
+
+INSERT INTO dbo.usuario
+    (id_rol, id_area, id_ubigeo, nombre_usuario, nombres, apellido_paterno,
+     apellido_materno, correo, password_hash, fecha_registro, estado, fecha_creacion, fecha_actualizacion)
+SELECT
+    3,
+    (SELECT TOP 1 id_area FROM dbo.area WHERE nombre = N'ADMINISTRACIÓN'),
+    (SELECT TOP 1 id_ubigeo FROM dbo.ubigeo WHERE departamento = N'Lima' ORDER BY id_ubigeo),
+    CONCAT('usuario.demo.', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    CONCAT(N'Usuario Demo ', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2)),
+    N'Apellido',
+    N'Prueba',
+    CONCAT('usuario.demo.', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2), '@example.invalid'),
+    'DISABLED_DEMO_ACCOUNT',
+    SYSDATETIME(),
+    0,
+    SYSDATETIME(),
+    SYSDATETIME()
+FROM #DemoNumbers n
+WHERE n.n <= 32
+  AND NOT EXISTS
+  (
+      SELECT 1
+      FROM dbo.usuario u
+      WHERE u.nombre_usuario = CONCAT('usuario.demo.', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2))
+  );
+
+UPDATE dbo.usuario
+SET fecha_actualizacion = COALESCE(fecha_actualizacion, SYSDATETIME())
+WHERE nombre_usuario IN ('directora.demo', 'secretaria.demo', 'admin.demo');
 GO
 
 /*=============================================================================
-  11. DEMO DATA: 10 FUT MANAGEMENT RECORDS
+  11. DEMO DATA: 35 FUT MANAGEMENT RECORDS
       estado_gestion uses ONLY the values allowed by the CHECK constraint:
       PENDIENTE | EN_PROCESO | OBSERVADO | APROBADO | RECHAZADO
 
-      Distribution of the 10 records:
-        APROBADO  → 6  (DNI: 73456789, 74561238, 75678912, 76543456, 77891234, 78912345)
-        OBSERVADO → 2  (DNI: 70123456, 71234567)
-        RECHAZADO → 1  (DNI: 70812345)
-        PENDIENTE → 1  (DNI: 72345678)
+      The 35 management records cover all 35 demo applicants.
 =============================================================================*/
 
 DECLARE @Gestiones TABLE
@@ -641,11 +952,54 @@ INSERT INTO @Gestiones VALUES
  N'The submitted documentation does not meet the minimum required standards.',
  N'The applicant was notified of the rejection of their request.'),
 
-/* 10 - PENDING */
-('72345678', N'Miguel Ángel', N'Castillo', N'Díaz',    N'DIRECCIÓN',     'RECEPCION',  'NORMAL',   '20261104', '20261112', 'PENDIENTE', NULL,
- NULL,
- N'The documentation complies with the preliminary institutional regulations.',
- N'Management record pending review by Management.');
+/* 10 - OBSERVED */
+('72345678', N'Miguel Ángel', N'Castillo', N'Díaz',    N'DIRECCIÓN',     'RECEPCION',  'NORMAL',   '20261104', '20261112', 'OBSERVADO', '20261105',
+ N'OBSERVADO',
+ N'The documentation requires a correction before the request can proceed.',
+ N'The applicant must provide the missing documentation.');
+
+INSERT INTO @Gestiones
+SELECT
+    s.numero_documento,
+    N'Responsable Demo',
+    N'Responsable',
+    N'Demostración',
+    CASE n.n % 3
+        WHEN 0 THEN N'DIRECCIÓN'
+        WHEN 1 THEN N'SECRETARÍA'
+        ELSE N'ADMINISTRACIÓN'
+    END,
+    CASE n.n % 3
+        WHEN 0 THEN 'APROBACION'
+        WHEN 1 THEN 'EVALUACION'
+        ELSE 'RECHAZO'
+    END,
+    CASE WHEN n.n % 2 = 0 THEN 'NORMAL' ELSE 'URGENTE' END,
+    DATEADD(DAY, -n.n, CONVERT(DATE, SYSDATETIME())),
+    DATEADD(DAY, 5 - n.n, CONVERT(DATE, SYSDATETIME())),
+    CASE n.n % 3
+        WHEN 0 THEN 'APROBADO'
+        WHEN 1 THEN 'OBSERVADO'
+        ELSE 'RECHAZADO'
+    END,
+    DATEADD(DAY, 1 - n.n, CONVERT(DATE, SYSDATETIME())),
+    CASE n.n % 3
+        WHEN 0 THEN N'APROBADO'
+        WHEN 1 THEN N'OBSERVADO'
+        ELSE N'RECHAZADO'
+    END,
+    N'Registro sintético para demostrar la gestión de solicitudes FUT.',
+    N'Registro de demostración; no corresponde a una solicitud real.'
+FROM #DemoNumbers n
+INNER JOIN dbo.solicitante s
+    ON s.numero_documento = CONCAT('800000', RIGHT(CONCAT('00', CONVERT(VARCHAR(2), n.n)), 2))
+WHERE n.n <= 25
+  AND NOT EXISTS
+  (
+      SELECT 1
+      FROM @Gestiones g
+      WHERE g.numero_documento = s.numero_documento
+  );
 
 BEGIN TRY
     BEGIN TRANSACTION;
@@ -668,7 +1022,9 @@ BEGIN TRY
         g.fundamento_decision          = v.fundamento,
         g.observaciones                = v.observaciones,
         g.estado                       = 'A',
-        g.fecha_actualizacion          = SYSDATETIME()
+        g.fecha_actualizacion          = SYSDATETIME(),
+        g.fecha_eliminacion            = NULL,
+        g.fecha_restauracion           = NULL
     FROM dbo.gestion_tramite_fut g
     INNER JOIN dbo.solicitante s   ON s.id_solicitante = g.id_solicitante
     INNER JOIN @Gestiones v        ON v.numero_documento = s.numero_documento
@@ -681,7 +1037,7 @@ BEGIN TRY
         apellido_paterno_responsable, apellido_materno_responsable,
         id_area_responsable, fecha_recepcion, tipo_gestion, prioridad,
         fecha_limite, estado_gestion, fecha_resolucion, decision,
-        fundamento_decision, observaciones, estado, fecha_registro
+        fundamento_decision, observaciones, estado, fecha_registro, fecha_actualizacion
     )
     SELECT
         s.id_solicitante,
@@ -689,7 +1045,7 @@ BEGIN TRY
         v.resp_nombres, v.resp_paterno, v.resp_materno,
         a.id_area, v.fecha_recepcion, v.tipo_gestion, v.prioridad,
         v.fecha_limite, v.estado_gestion, v.fecha_resolucion, v.decision,
-        v.fundamento, v.observaciones, 'A', SYSDATETIME()
+        v.fundamento, v.observaciones, 'A', SYSDATETIME(), SYSDATETIME()
     FROM @Gestiones v
     INNER JOIN dbo.solicitante s ON s.numero_documento = v.numero_documento
     INNER JOIN dbo.area a        ON a.nombre = v.area
@@ -700,7 +1056,7 @@ BEGIN TRY
     );
 
     COMMIT TRANSACTION;
-    PRINT '10 FUT management records verified and registered.';
+    PRINT '35 FUT management records verified and registered.';
 END TRY
 BEGIN CATCH
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
@@ -720,6 +1076,8 @@ SELECT
     (SELECT COUNT(*) FROM dbo.tipo_tramite)        AS tipo_tramite,
     (SELECT COUNT(*) FROM dbo.solicitante)         AS solicitante,
     (SELECT COUNT(*) FROM dbo.tramite_fut)         AS tramite_fut,
+    (SELECT COUNT(*) FROM dbo.seguimiento_tramite) AS seguimiento_tramite,
+    (SELECT COUNT(*) FROM dbo.respuesta_tramite)   AS respuesta_tramite,
     (SELECT COUNT(*) FROM dbo.gestion_tramite_fut) AS gestion_tramite_fut,
     (SELECT COUNT(*) FROM dbo.usuario)             AS usuario;
 GO
@@ -786,4 +1144,5 @@ ORDER BY g.id_gestion;
 GO
 
 PRINT '=== Script Todo-proyecto-db.sql completed successfully. ===';
+DROP TABLE #DemoNumbers;
 GO

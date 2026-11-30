@@ -19,6 +19,7 @@ import pe.edu.vallegrande.app.service.impl.TipoTramiteImportExportServiceImpl;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -168,9 +169,13 @@ public class TipoTramiteRest {
         description = """
             Loads procedure types in bulk from an Excel file (.xlsx).
 
-            **Expected column order (row 1 = header):**
+            **Expected column order:**
             codigo | nombre | categoria | descripcion | requisitos
             | plazoEstimadoDias | requiereDocumentos | vigentDesde
+
+            The header row is detected automatically, including in the formatted
+            template where it appears below the title. The template's instructions
+            row is skipped during import.
 
             **Rules:**
             - **nombre** is required (max 100 characters, must be unique).
@@ -192,18 +197,7 @@ public class TipoTramiteRest {
     public ResponseEntity<ImportResult> importFromExcel(
             @Parameter(description = "Excel file (.xlsx) with procedure type data.")
             @RequestParam("file") MultipartFile file) {
-        try {
-            if (file == null || file.isEmpty()) {
-                return ResponseEntity.badRequest().body(
-                        new ImportResult(0, 0, 0,
-                                List.of(new ImportResult.RowError(0, "No file received."))));
-            }
-            return ResponseEntity.ok(importExportService.importFromExcel(file));
-        } catch (IOException ex) {
-            return ResponseEntity.badRequest().body(
-                    new ImportResult(0, 0, 1,
-                            List.of(new ImportResult.RowError(0, "Could not read file: " + ex.getMessage()))));
-        }
+        return importFile(file, true);
     }
 
     // =========================================================================
@@ -212,13 +206,17 @@ public class TipoTramiteRest {
     // =========================================================================
     @PostMapping(value = "/import/csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(
-        summary = "Import procedure types from CSV (.csv)",
+        summary = "Import procedure types from CSV or Excel",
         description = """
-            Loads procedure types in bulk from a CSV file (.csv).
+            Loads procedure types in bulk from a CSV file (.csv) or Excel workbook (.xlsx).
+            The file type is detected from its filename or content type.
 
-            **Column order (row 1 = header):**
+            **Column order:**
             codigo | nombre | categoria | descripcion | requisitos
             | plazoEstimadoDias | requiereDocumentos | vigentDesde
+
+            The header row is detected automatically for Excel workbooks. CSV files
+            should have the header on the first row.
 
             **Delimiter:** comma (,) or semicolon (;) — auto-detected.
 
@@ -232,20 +230,38 @@ public class TipoTramiteRest {
         }
     )
     public ResponseEntity<ImportResult> importFromCsv(
-            @Parameter(description = "CSV file (.csv) with procedure type data.")
+            @Parameter(description = "CSV (.csv) or Excel (.xlsx) file with procedure type data.")
             @RequestParam("file") MultipartFile file) {
+        return importFile(file, isExcelFile(file));
+    }
+
+    private ResponseEntity<ImportResult> importFile(MultipartFile file, boolean excel) {
+        if (file == null || file.isEmpty()) {
+            return ResponseEntity.badRequest().body(
+                    new ImportResult(0, 0, 0,
+                            List.of(new ImportResult.RowError(0, "No file received."))));
+        }
         try {
-            if (file == null || file.isEmpty()) {
-                return ResponseEntity.badRequest().body(
-                        new ImportResult(0, 0, 0,
-                                List.of(new ImportResult.RowError(0, "No file received."))));
-            }
-            return ResponseEntity.ok(importExportService.importFromCsv(file));
+            ImportResult result = excel
+                    ? importExportService.importFromExcel(file)
+                    : importExportService.importFromCsv(file);
+            return ResponseEntity.ok(result);
         } catch (IOException ex) {
             return ResponseEntity.badRequest().body(
                     new ImportResult(0, 0, 1,
                             List.of(new ImportResult.RowError(0, "Could not read file: " + ex.getMessage()))));
         }
+    }
+
+    private boolean isExcelFile(MultipartFile file) {
+        if (file == null) {
+            return false;
+        }
+        String filename = file.getOriginalFilename();
+        String contentType = file.getContentType();
+        return (filename != null && filename.toLowerCase(Locale.ROOT).endsWith(".xlsx"))
+                || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        .equalsIgnoreCase(contentType);
     }
 
     // =========================================================================
@@ -333,7 +349,8 @@ public class TipoTramiteRest {
             codigo | nombre | categoria | descripcion | requisitos
             | plazoEstimadoDias | requiereDocumentos | vigentDesde
 
-            Row 1 contains the required headers. Row 2 shows example hints (delete before importing).
+            The formatted template places the headers below its title. The importer
+            detects that row and skips the instructions row automatically.
 
             **Field rules:**
             - **nombre** is required (max 100 characters, must be unique).

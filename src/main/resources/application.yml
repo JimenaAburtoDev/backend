@@ -8,7 +8,7 @@ spring:
   datasource:
     # SQL Server local (docker-compose-jimena exposes port 1433).
     # In Docker, DATABASE_URL overrides this value with the service name.
-    url: ${DATABASE_URL:jdbc:sqlserver://localhost:1434;databaseName=AlfonsoUgarteDB;encrypt=true;trustServerCertificate=true}
+    url: ${DATABASE_URL:jdbc:sqlserver://localhost:1433;databaseName=AlfonsoUgarteDB;encrypt=true;trustServerCertificate=true}
     username: ${DATABASE_USERNAME:sa}
     password: ${DATABASE_PASSWORD:Admin12345}
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver

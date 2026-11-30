@@ -54,7 +54,6 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -73,6 +72,17 @@ public class TipoTramiteImportExportServiceImpl {
     private static final String[] EXPECTED_HEADERS = {
             "codigo", "nombre", "categoria", "descripcion",
             "requisitos", "plazoEstimadoDias", "requiereDocumentos", "vigentDesde"
+    };
+
+    private static final String[] TEMPLATE_RULES = {
+            "Opcional (ej: TRM-001)",
+            "Obligatorio. Máx. 100 car. Único.",
+            "Opcional (ej: Académico)",
+            "Opcional. Máx. 250 car.",
+            "Opcional. Máx. 500 car.",
+            "Número entero (opcional)",
+            "true/false ó si/no ó 1/0",
+            "Formato: yyyy-MM-dd"
     };
 
     private static final DateTimeFormatter DT_FMT  = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -95,24 +105,29 @@ public class TipoTramiteImportExportServiceImpl {
         int imported = 0;
 
         try (Workbook wb = new XSSFWorkbook(file.getInputStream())) {
-            Sheet sheet = wb.getSheetAt(0);
-            Iterator<Row> rowIter = sheet.iterator();
-
-            if (!rowIter.hasNext()) {
-                return new ImportResult(0, 0, 0,
-                        List.of(new ImportResult.RowError(1, "The file is empty.")));
-            }
-            Row headerRow = rowIter.next();
-            List<String> actualHeaders = readHeadersFromRow(headerRow);
-            String headerError = validateHeaders(actualHeaders);
-            if (headerError != null) {
+            if (wb.getNumberOfSheets() == 0) {
                 return new ImportResult(0, 0, 1,
-                        List.of(new ImportResult.RowError(1, headerError)));
+                        List.of(new ImportResult.RowError(1, "The workbook has no worksheets.")));
+            }
+            Sheet sheet = wb.getSheetAt(0);
+            Row headerRow = null;
+            for (Row row : sheet) {
+                if (!isBlankRow(row) && validateHeaders(readHeadersFromRow(row)) == null) {
+                    headerRow = row;
+                    break;
+                }
+            }
+            if (headerRow == null) {
+                return new ImportResult(0, 0, 1,
+                        List.of(new ImportResult.RowError(1,
+                                "Could not find a header row containing all required columns: "
+                                        + Arrays.toString(EXPECTED_HEADERS))));
             }
 
-            while (rowIter.hasNext()) {
-                Row row = rowIter.next();
-                if (isBlankRow(row)) continue;
+            for (int rowIndex = headerRow.getRowNum() + 1;
+                    rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+                Row row = sheet.getRow(rowIndex);
+                if (isBlankRow(row) || isTemplateRulesRow(row)) continue;
                 int fileRow = row.getRowNum() + 1;
                 try {
                     TipoTramite tt = rowToEntity(row);
@@ -789,6 +804,16 @@ public class TipoTramiteImportExportServiceImpl {
         return true;
     }
 
+    private boolean isTemplateRulesRow(Row row) {
+        if (row == null) return false;
+        for (int index = 0; index < TEMPLATE_RULES.length; index++) {
+            if (!TEMPLATE_RULES[index].equals(getCellStringValue(row.getCell(index)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * Detects the CSV delimiter from an already-read byte array.
      * This avoids consuming the MultipartFile InputStream before parsing.
@@ -955,16 +980,7 @@ public class TipoTramiteImportExportServiceImpl {
             }
 
             // ── Fila 6: reglas ────────────────────────────────────────────
-            String[] rules = {
-                "Opcional (ej: TRM-001)",
-                "Obligatorio. M\u00e1x. 100 car. \u00danico.",
-                "Opcional (ej: Acad\u00e9mico)",
-                "Opcional. M\u00e1x. 250 car.",
-                "Opcional. M\u00e1x. 500 car.",
-                "N\u00famero entero (opcional)",
-                "true/false \u00f3 si/no \u00f3 1/0",
-                "Formato: yyyy-MM-dd"
-            };
+            String[] rules = TEMPLATE_RULES;
             Row rRow = sheet.createRow(5); rRow.setHeightInPoints(28f);
             for (int i = 0; i <= LAST; i++) {
                 org.apache.poi.ss.usermodel.Cell cell = rRow.createCell(i);
